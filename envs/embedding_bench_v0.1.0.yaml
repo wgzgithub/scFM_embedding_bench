@@ -1,0 +1,16 @@
+name: embedding-bench-0.1.0
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      - numpy==2.4.4
+      - packaging==25.0
+      - pandas==2.3.3
+      - pyarrow==25.0.0
+      - PyYAML==6.0.3
+      - scikit-learn==1.9.0
+      - scipy==1.18.0
+      - patsy==1.0.2
+      - pytest==9.1.1

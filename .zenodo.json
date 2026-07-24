@@ -1,0 +1,19 @@
+{
+  "title": "EmbeddingBench",
+  "description": "Donor-aware cross-domain confidence reliability audits from saved cell-level predictions.",
+  "license": "BSD-3-Clause",
+  "upload_type": "software",
+  "version": "0.1.0",
+  "creators": [
+    {
+      "name": "Weng, Guangzheng"
+    }
+  ],
+  "keywords": [
+    "single-cell",
+    "confidence reliability",
+    "domain shift",
+    "calibration",
+    "donor bootstrap"
+  ]
+}

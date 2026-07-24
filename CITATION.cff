@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use EmbeddingBench, please cite the software and associated manuscript."
+title: "EmbeddingBench"
+type: software
+version: 0.1.0
+license: BSD-3-Clause
+authors:
+  - family-names: "Weng"
+    given-names: "Guangzheng"
+repository-code: "https://github.com/wgzgithub/scFM_embedding_bench"
+abstract: >-
+  A donor-aware toolkit for decomposing cross-domain confidence failure into
+  information loss and mapping drift, screening remapping headroom, and
+  evaluating recovery with limited target-donor labels.
+keywords:
+  - single-cell
+  - confidence reliability
+  - domain shift
+  - calibration
+  - donor bootstrap

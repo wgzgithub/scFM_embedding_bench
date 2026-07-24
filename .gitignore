@@ -1,0 +1,31 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+.mypy_cache/
+.ruff_cache/
+.cache/
+*.tar.gz
+*.whl
+build/
+dist/
+
+# Immutable inputs and runtime outputs never enter source control.
+# Keep only explicitly unignored placeholders and documentation below.
+data/**
+artifacts/**
+
+# Frozen third-party model assets are checksum-addressed outside Git. Their
+# already-tracked UCE manifests remain versioned, while no model weights or
+# downloaded model resources enter Git or Codex's temporary change snapshots.
+external/
+model_assets/**
+
+# Historical audit evidence is read-only and intentionally not versioned here.
+data_audit*/
+
+# Keep directory-level policy documentation if it is added later.
+!data/raw/README.md
+!data/**/.gitkeep
+!artifacts/.gitkeep

@@ -1,0 +1,13 @@
+.git
+.pytest_cache
+__pycache__
+artifacts
+archive
+data
+dist
+figures_output
+manuscript
+model_assets
+Supplementary
+*.h5ad
+*.parquet

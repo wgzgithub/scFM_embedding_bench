@@ -1,0 +1,39 @@
+name: public-toolkit-ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install ".[test]"
+      - run: python -m compileall src
+      - run: pytest -q tests/audit tests/test_phase4_synthetic_core.py
+      - run: embedding-bench --version
+      - run: embedding-bench audit example --out /tmp/embedding-bench-example
+      - run: embedding-bench audit validate-run /tmp/embedding-bench-example
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip build
+      - run: python -m build
+      - run: python -m venv /tmp/wheel-test
+      - run: /tmp/wheel-test/bin/pip install dist/*.whl
+      - run: /tmp/wheel-test/bin/embedding-bench --version
+      - run: /tmp/wheel-test/bin/embedding-bench audit example --out /tmp/wheel-example
