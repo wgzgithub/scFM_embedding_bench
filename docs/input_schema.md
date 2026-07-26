@@ -22,3 +22,13 @@ total weight within each role and gives cells equal weight within donor.
 
 Target-development and target-evaluation donors must be disjoint. Cell
 bootstrap is not supported.
+
+For the low-level `audit` interface, every listed column is required. For the
+recommended `study` interface, each registered file represents exactly one
+method, so `method_id` may be omitted. EmbeddingBench inserts the identifier
+from the method manifest before joint validation. If `method_id` is present,
+every value must match the manifest exactly.
+
+By default, the study layer requires every active method to cover every
+observed scenario. This protects summary denominators when methods are added
+or removed.

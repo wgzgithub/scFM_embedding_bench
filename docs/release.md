@@ -14,4 +14,5 @@ Before creating it:
 8. archive that release with Zenodo;
 9. add the resulting DOI to `CITATION.cff` and the manuscript.
 
-No DOI or repository URL is pre-populated because neither has been assigned.
+The repository URL is recorded in package metadata. The Zenodo DOI remains
+unset until the tagged release is archived.

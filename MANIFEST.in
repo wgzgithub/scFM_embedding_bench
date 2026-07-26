@@ -1,0 +1,18 @@
+include README.md
+include CHANGELOG.md
+include CITATION.cff
+include CONTRIBUTING.md
+include LICENSE
+include Dockerfile
+include pyproject.toml
+include .zenodo.json
+recursive-include docs *.md
+recursive-include envs *.txt *.yaml
+recursive-include examples *.md *.yaml *.csv
+recursive-include tests *.py
+recursive-include src/embedding_bench/audit/protocols *.yaml *.txt
+prune archive
+prune build
+prune dist
+global-exclude __pycache__
+global-exclude *.py[cod]

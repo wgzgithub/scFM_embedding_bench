@@ -5,10 +5,12 @@
 - [ ] Confirm the public package name is available.
 - [x] Add the final GitHub repository URL.
 - [ ] Public CI passes on Python 3.11, 3.12 and 3.13.
-- [ ] Wheel and source distribution install in a clean environment.
-- [ ] Synthetic CLI and Python API examples pass.
+- [x] Wheel and source distribution build with only public package modules.
+- [x] Wheel installs and exposes the clean `audit` and `study` CLI.
+- [x] Synthetic CLI, study workflow and Python API examples pass.
+- [x] Dynamic figures pass PDF/600-dpi RGB PNG validation locally.
 - [ ] Reference container builds and runs.
-- [ ] No model assets, raw data or project artifacts are packaged.
+- [x] Wheel and sdist contain no model assets, raw data or project artifacts.
 - [ ] Create the exact Git tag `v0.1.0`.
 - [ ] Create the GitHub release from that tag.
 - [ ] Archive the release with Zenodo and obtain the DOI.

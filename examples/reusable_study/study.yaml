@@ -1,0 +1,15 @@
+schema_version: "1.0"
+project_id: reusable_synthetic_demo
+title: Reusable synthetic EmbeddingBench study
+protocol: protocol.yaml
+results_dir: results
+methods:
+  - methods/MappingDriftModel.yaml
+  - methods/StableModel.yaml
+analysis:
+  require_complete_method_scenario_matrix: true
+  scenario_order:
+    - SyntheticDeployment
+figures:
+  font_family: Arial
+  dpi: 600
