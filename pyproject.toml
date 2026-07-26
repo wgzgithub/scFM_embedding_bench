@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "embedding-bench"
-version = "0.1.0"
+version = "0.1.1"
 description = "Donor-aware cross-domain confidence reliability audits"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,9 +21,10 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
 dependencies = [
+  "matplotlib>=3.8",
   "numpy>=1.26",
-  "packaging>=24",
   "pandas>=2.1",
+  "Pillow>=10",
   "pyarrow>=14",
   "PyYAML>=6",
   "scikit-learn>=1.5",
@@ -43,8 +44,30 @@ dev = ["build>=1.2", "pytest>=8"]
 [project.scripts]
 embedding-bench = "embedding_bench.audit.cli:main"
 
+[tool.setuptools]
+include-package-data = false
+
 [tool.setuptools.packages.find]
 where = ["src"]
+include = [
+  "embedding_bench",
+  "embedding_bench.audit*",
+  "embedding_bench.calibration*",
+  "embedding_bench.estimands*",
+  "embedding_bench.study*",
+  "embedding_bench.uncertainty*",
+]
+exclude = [
+  "embedding_bench.audits*",
+  "embedding_bench.artifacts*",
+  "embedding_bench.contracts*",
+  "embedding_bench.data*",
+  "embedding_bench.discovery*",
+  "embedding_bench.models*",
+  "embedding_bench.project*",
+  "embedding_bench.reporting*",
+  "embedding_bench.workflows*",
+]
 
 [tool.setuptools.package-data]
 embedding_bench = [

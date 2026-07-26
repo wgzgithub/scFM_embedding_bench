@@ -1,0 +1,8 @@
+schema_version: "1.0"
+method_id: MappingDriftModel
+display_name: Mapping-drift model
+kind: scfm
+predictions: ../data/MappingDriftModel_predictions.csv
+color: "#356F9E"
+metadata:
+  role: synthetic_positive_control

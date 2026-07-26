@@ -1,23 +1,22 @@
 # EmbeddingBench
 
-EmbeddingBench is a donor-aware Python toolkit for auditing whether confidence
-scores remain reliable when a frozen prediction pipeline is deployed in a new
+EmbeddingBench is a donor-aware Python toolkit for auditing confidence
+reliability when frozen single-cell representations are deployed in a new
 domain.
 
-The toolkit starts from saved cell-level predictions. It does **not** run
-foundation models, generate embeddings, train probes or download biological
-data. Any model can enter the same analysis once it provides predicted classes,
-confidence scores and donor-aware source/target roles.
+The package starts from saved cell-level predictions. It does **not** run
+foundation models or train probes. A new scFM enters the same analysis by
+registering one prediction table; the statistical code and figures do not
+change when methods are added or removed.
 
 EmbeddingBench reports:
 
+- target-evaluation accuracy and raw-confidence diagnostics;
 - source-mapping loss \(L_0\) and target-reference loss \(L^*\);
-- the information floor \(Q\), mapping drift \(M\), and finite-sample
-  decomposition residual;
+- information floor \(Q\), mapping drift \(M\), and the empirical residual;
 - material remapping headroom under a fixed \(\delta\) gate;
-- finite-donor recovery for prespecified mapping estimators;
-- donor-level bootstrap uncertainty, fit failures and stable recovery
-  boundaries.
+- donor-aware uncertainty and finite-donor recovery;
+- dynamic academic tables and PDF/600-dpi PNG figures.
 
 ## Installation
 
@@ -33,88 +32,133 @@ For development:
 python -m pip install -e ".[test]"
 ```
 
-## Run the synthetic example
+## Recommended workflow: four steps
+
+### 1. Create a study
 
 ```bash
-embedding-bench --version
-embedding-bench audit example --out example_results
-embedding-bench audit validate-run example_results
+embedding-bench study init my_study \
+  --project-id my_cross_domain_benchmark \
+  --title "My cross-domain benchmark"
 ```
 
-The packaged example is synthetic and runs on CPU. It contains one
-mapping-drift pair with material headroom and one below-gate pair.
+This creates one readable configuration, one protocol, a method registry and
+an immutable results directory.
 
-## Analyze a prediction table
-
-Create templates:
+### 2. Register each method
 
 ```bash
-embedding-bench audit init my_audit
+embedding-bench study add-method my_study \
+  --method-id scGPT \
+  --display-name scGPT \
+  --kind scfm \
+  --predictions /path/to/scgpt_predictions.parquet
+
+embedding-bench study add-method my_study \
+  --method-id PCA128 \
+  --display-name "PCA-128" \
+  --kind baseline \
+  --predictions /path/to/pca_predictions.parquet
 ```
 
-Validate a CSV or Parquet input:
+Each file may contain one or many deployment scenarios. It must follow the
+documented donor-aware prediction contract. Per-method files may omit
+`method_id`; the registered identifier is then inserted during assembly.
+
+### 3. Validate, then run
+
+```bash
+embedding-bench study validate my_study
+embedding-bench study run my_study
+```
+
+`study run` performs the complete workflow:
+
+1. resolve and hash method manifests and prediction files;
+2. validate roles, donors, weights and the method–scenario matrix;
+3. freeze the protocol and run the scientific audit;
+4. write tables, figures, source data, manifests and checksums.
+
+No model-specific branch exists in the analysis or plotting layer.
+
+### 4. Inspect the immutable run
+
+```text
+my_study/results/
+├── active_run.json
+└── runs/<run_id>/
+    ├── inputs/
+    ├── protocol/
+    ├── audit/
+    ├── tables/
+    ├── figures/overview/
+    ├── manifests/
+    ├── README.md
+    └── run_manifest.json
+```
+
+Important tables include `pair_summary.csv`, `method_summary.csv`,
+`scenario_summary.csv`, `recovery_summary.csv`, `bootstrap_summary.csv` and
+`fit_failure_registry.csv`. Figure source tables are stored beside the
+rendered figure.
+
+Validate every recorded checksum:
+
+```bash
+embedding-bench study validate-run my_study/results/runs/<run_id>
+```
+
+Render a new figure directory from frozen tables without rerunning analysis:
+
+```bash
+embedding-bench study render my_study/results/runs/<run_id> \
+  --out my_study/results/renders/<render_id>
+```
+
+## Adding or removing an scFM
+
+Adding a method only changes the ordered registry:
+
+```bash
+embedding-bench study add-method my_study \
+  --method-id NewModel \
+  --predictions /path/to/new_model_predictions.csv
+```
+
+Removing a method does not delete its manifest or prediction data:
+
+```bash
+embedding-bench study remove-method my_study --method-id NewModel
+```
+
+The next run derives method counts, scenario counts, heatmap dimensions,
+summary denominators and recovery rows from the active registry and observed
+tables. There are no fixed 9-, 10- or 11-method assumptions.
+
+See:
+
+- [Study workflow](docs/study_workflow.md)
+- [Adding a model](docs/adding_a_model.md)
+- [Output layout](docs/output_layout.md)
+- [Implementation map](docs/implementation_map.md)
+- [Input schema](docs/input_schema.md)
+- [Scientific definitions](docs/scientific_definitions.md)
+
+## Low-level audit API
+
+For a single combined prediction table, the original low-level API remains
+available:
 
 ```bash
 embedding-bench audit validate-input \
-  --predictions my_audit/predictions_template.csv \
-  --protocol my_audit/protocol.yaml
-```
+  --predictions predictions.parquet \
+  --protocol protocol.yaml
 
-Freeze the analysis protocol:
-
-```bash
-embedding-bench audit freeze-protocol \
-  --protocol my_audit/protocol.yaml \
-  --out my_audit/frozen_protocol
-```
-
-Run the audit with the recorded protocol SHA256:
-
-```bash
 embedding-bench audit run \
   --predictions predictions.parquet \
-  --protocol my_audit/frozen_protocol/resolved_protocol.yaml \
-  --protocol-sha256 <SHA256> \
+  --protocol protocol.yaml \
   --out audit_results
 ```
-
-Run directories are immutable by default and include decomposition, gate,
-finite-donor recovery, bootstrap, fit-failure, provenance and checksum files.
-
-## Input contract
-
-Each row represents one cell prediction for one method and scenario. Required
-columns are:
-
-```text
-scenario_id
-method_id
-cell_id
-donor_id
-role
-confidence
-```
-
-Provide either binary `correctness`, or both `true_label` and
-`predicted_class`. When both representations are present they must agree.
-
-Allowed roles are:
-
-```text
-source_mapping
-source_evaluation
-target_development
-target_evaluation
-```
-
-Target-development and target-evaluation donors must be disjoint.
-Target-evaluation labels never enter mapping fits. If `analysis_weight` is
-absent, EmbeddingBench uses donor-equal weights within each analysis role.
-
-See [input schema](docs/input_schema.md) and
-[scientific definitions](docs/scientific_definitions.md).
-
-## Python API
 
 ```python
 from embedding_bench.audit import run_audit
@@ -124,35 +168,28 @@ result = run_audit(
     protocol="protocol.yaml",
     output_dir="audit_results",
 )
-
-print(result.status)
-print(result.decomposition)
-print(result.gate)
-print(result.recovery_summary)
 ```
-
-The public API also exposes `validate_predictions`, `freeze_protocol`,
-`decompose_reliability`, `apply_material_gap_gate`, and
-`run_finite_donor_recovery`.
 
 ## Scientific safeguards
 
 - The material-gap rule is strict: `material_gap > delta`.
 - Finite-donor mappings use target-development donors only.
 - Bootstrap resampling uses donors, never cells.
-- Recovery fractions are not clipped; negative recovery and overshoot remain
-  visible.
-- Fit failures remain explicit and are never converted into successful fits.
-- \(M\) and \(L_0-L^*\) are reported separately and are not assumed to be
-  numerically identical in finite samples.
-- Estimators, donor budgets and thresholds are fixed by the versioned protocol.
+- Fit failures remain explicit and are never converted into successes.
+- \(M\) and \(L_0-L^*\) remain separate finite-sample quantities.
+- Protocols, estimators, budgets, thresholds and seeds are versioned.
+- Run directories are immutable and checksum-validated.
 
 ## Reproducibility
 
-The reference environment and exact dependency list are provided in
-[`envs/`](envs/). GitHub Actions tests Python 3.11, 3.12 and 3.13. The
-`Dockerfile` installs the locked dependency set and contains no data or model
-assets.
+The reference environment and dependency lock are provided in [`envs/`](envs/).
+The `Dockerfile` installs the package without including biological data or
+model assets. The synthetic examples run on CPU.
+
+Figure rendering requires an installed Arial regular and bold font. If Arial
+is unavailable, analysis tables can still be generated with
+`embedding-bench study run --skip-figures`; rendering fails explicitly with
+`ARIAL_FONT_UNAVAILABLE` rather than silently substituting another font.
 
 ## Citation and license
 
@@ -161,4 +198,3 @@ EmbeddingBench is distributed under the
 [`CITATION.cff`](CITATION.cff).
 
 Copyright © 2026 Guangzheng Weng.
-

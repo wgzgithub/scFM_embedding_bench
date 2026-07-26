@@ -14,6 +14,7 @@ from .api import run_audit, validate_predictions
 from .example import write_example_inputs
 from .outputs import validate_run_directory, write_json
 from .protocol import freeze_protocol, load_protocol
+from embedding_bench.study.cli import add_study_parser
 
 
 def _print(value: object) -> None:
@@ -196,6 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     add_audit_parser(subparsers)
+    add_study_parser(subparsers)
     return parser
 
 
@@ -205,6 +207,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (FileExistsError, FileNotFoundError, ValueError) as error:
+    except (FileExistsError, FileNotFoundError, ValueError, RuntimeError) as error:
         parser.error(str(error))
     return 2

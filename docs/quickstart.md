@@ -3,33 +3,45 @@
 Install the package:
 
 ```bash
-python -m pip install .
+python -m pip install -e .
 embedding-bench --version
 ```
 
-Run the packaged CPU-only example:
+Run the reusable synthetic study:
+
+```bash
+embedding-bench study validate examples/reusable_study
+embedding-bench study run examples/reusable_study
+```
+
+The command prints the immutable run directory. Inspect:
+
+```text
+tables/pair_summary.csv
+tables/method_summary.csv
+tables/scenario_summary.csv
+figures/overview/main.pdf
+figures/overview/main.png
+figures/overview/source_data/
+run_manifest.json
+```
+
+Create a new project:
+
+```bash
+embedding-bench study init my_study --project-id my_study
+embedding-bench study add-method my_study \
+  --method-id MyModel \
+  --predictions /path/to/my_model_predictions.parquet
+embedding-bench study validate my_study
+embedding-bench study run my_study
+```
+
+The low-level single-table audit remains available:
 
 ```bash
 embedding-bench audit example --out example_results
 embedding-bench audit validate-run example_results
 ```
 
-Start an audit from templates:
-
-```bash
-embedding-bench audit init my_audit
-embedding-bench audit validate-input \
-  --predictions my_audit/predictions.csv \
-  --protocol my_audit/protocol.yaml
-embedding-bench audit freeze-protocol \
-  --protocol my_audit/protocol.yaml \
-  --out my_audit/frozen_protocol
-embedding-bench audit run \
-  --predictions my_audit/predictions.csv \
-  --protocol my_audit/frozen_protocol/resolved_protocol.yaml \
-  --protocol-sha256 "$(tr -d '\n' < my_audit/frozen_protocol/protocol_sha256.txt)" \
-  --out my_audit/results
-```
-
-The audit starts from saved predictions. It never runs an embedding model or
-trains a classification probe.
+Neither workflow runs an embedding model or trains a probe.

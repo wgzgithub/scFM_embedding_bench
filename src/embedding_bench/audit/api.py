@@ -1,4 +1,4 @@
-"""Stable public functions for EmbeddingBench v0.1.0."""
+"""Stable public functions for EmbeddingBench v0.1.x."""
 
 from __future__ import annotations
 

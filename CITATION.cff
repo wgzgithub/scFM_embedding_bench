@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use EmbeddingBench, please cite the software and associated manuscript."
 title: "EmbeddingBench"
 type: software
-version: 0.1.0
+version: 0.1.1
 license: BSD-3-Clause
 authors:
   - family-names: "Weng"

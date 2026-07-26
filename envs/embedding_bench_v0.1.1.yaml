@@ -1,13 +1,14 @@
-name: embedding-bench-0.1.0
+name: embedding-bench-0.1.1
 channels:
   - conda-forge
 dependencies:
   - python=3.12
   - pip
   - pip:
+      - matplotlib==3.10.9
       - numpy==2.4.4
-      - packaging==25.0
       - pandas==2.3.3
+      - Pillow==12.3.0
       - pyarrow==25.0.0
       - PyYAML==6.0.3
       - scikit-learn==1.9.0
