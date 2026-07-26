@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 — 2026-07-26
 
 - Added the reusable `embedding-bench study` workflow.
 - Added explicit method manifests and add/remove/list commands.
@@ -9,7 +9,7 @@
 - Added method-count-agnostic academic figures with standalone panel exports.
 - Added guides for study execution, model addition and output organization.
 
-## 0.1.0 — unreleased
+## 0.1.0
 
 - Added a stable prediction-table API for donor-aware reliability audits.
 - Added Q/M decomposition with an explicit finite-sample residual.
