@@ -60,12 +60,9 @@ def load_prediction_table(source: str | Path | pd.DataFrame) -> pd.DataFrame:
 
 def _correctness(frame: pd.DataFrame) -> pd.Series:
     has_correctness = "correctness" in frame.columns
-    has_labels = {"true_label", "predicted_class"}.issubset(frame.columns)
-    partial_labels = bool({"true_label", "predicted_class"} & set(frame.columns)) and not has_labels
-    if partial_labels:
-        raise PredictionValidationError(
-            "true_label and predicted_class must be supplied together"
-        )
+    has_labels = "true_label" in frame.columns
+    if has_labels and "predicted_class" not in frame.columns:
+        raise PredictionValidationError("true_label requires predicted_class")
     if not has_correctness and not has_labels:
         raise PredictionValidationError(
             "provide correctness or both true_label and predicted_class"
@@ -89,9 +86,13 @@ def _correctness(frame: pd.DataFrame) -> pd.Series:
     return derived
 
 
-def _normalize_weights(frame: pd.DataFrame) -> tuple[pd.Series, str]:
+def _normalize_weights(frame: pd.DataFrame, weighting: str) -> tuple[pd.Series, str]:
     keys = ["scenario_id", "method_id", "role"]
-    if "analysis_weight" in frame.columns:
+    if weighting == "provided" and "analysis_weight" not in frame.columns:
+        raise PredictionValidationError(
+            "the protocol requires provided weights but analysis_weight is missing"
+        )
+    if "analysis_weight" in frame.columns and weighting != "donor_equal":
         weight = pd.to_numeric(frame["analysis_weight"], errors="raise").astype(float)
         if not np.isfinite(weight).all() or not weight.gt(0).all():
             raise PredictionValidationError(
@@ -113,8 +114,13 @@ def validate_prediction_table(
     source: str | Path | pd.DataFrame,
     *,
     minimum_target_evaluation_donors: int = 2,
+    weighting: str = "auto",
 ) -> ValidatedPredictions:
-    """Validate, normalize and donor-weight a public prediction table."""
+    """Validate, normalize and donor-weight a public prediction table.
+
+    ``weighting`` is ``auto`` (use ``analysis_weight`` when present), ``donor_equal``
+    or ``provided``.
+    """
     frame = load_prediction_table(source)
     missing = REQUIRED_COLUMNS - set(frame.columns)
     if missing:
@@ -130,6 +136,8 @@ def validate_prediction_table(
         "donor_id",
         "role",
     ]
+    if "predicted_class" in result.columns:
+        string_columns.append("predicted_class")
     for column in string_columns:
         if result[column].isna().any() or result[column].astype(str).str.strip().eq("").any():
             raise PredictionValidationError(f"{column} contains missing/empty values")
@@ -191,7 +199,7 @@ def validate_prediction_table(
             }
         )
 
-    result["analysis_weight"], weighting = _normalize_weights(result)
+    result["analysis_weight"], weighting_used = _normalize_weights(result, weighting)
     sums = result.groupby(
         ["scenario_id", "method_id", "role"], observed=True
     )["analysis_weight"].sum()
@@ -204,7 +212,8 @@ def validate_prediction_table(
         "scenarios": int(result["scenario_id"].nunique()),
         "methods": int(result["method_id"].nunique()),
         "pairs": int(result.groupby(["scenario_id", "method_id"]).ngroups),
-        "weighting": weighting,
+        "weighting": weighting_used,
+        "predicted_class_available": "predicted_class" in result.columns,
         "cell_bootstrap_used": False,
         "target_evaluation_labels_used_for_fit": False,
         "pairs_detail": pair_reports,

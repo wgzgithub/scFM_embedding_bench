@@ -214,7 +214,7 @@ def _draw_panel_a(
         _matrix(pair_summary, "material_gap", method_order, scenario_order),
         labels,
         scenario_order,
-        title="Material gap, L0 - L* (x 10^-3); outlined if above the frozen gate",
+        title="Material gap, L0 - Q (x 10^-3); outlined if above the frozen gate",
         center=0.0,
         scale=1000.0,
         show_y=True,
@@ -235,7 +235,7 @@ def _draw_panel_b(
     )
     grid = plot.subgridspec(1, 2, wspace=0.24)
     for index, (endpoint, title) in enumerate(
-        [("Q", "Q · information floor (x 10^-3)"), ("M", "M · mapping drift (x 10^-3)")]
+        [("Q", "Q · target mapping loss (x 10^-3)"), ("M", "M · mapping drift (x 10^-3)")]
     ):
         _heatmap(
             fig.add_subplot(grid[0, index]),
@@ -256,16 +256,26 @@ def _draw_panel_c(
     pair_summary: pd.DataFrame,
     method_labels: dict[str, str],
 ) -> None:
-    plot = _panel_wrapper(
-        fig, parent, "C", "Finite-donor recovery boundaries for eligible pairs"
-    )
+    title = "Finite-donor recovery boundaries for eligible pairs"
+    if "target_fraction" in recovery:
+        targets = recovery["target_fraction"].unique()
+        target = min(targets, key=lambda x: (abs(x - 0.5), x))
+        title = f"Donors needed to recover {target:.0%} of each mapping's gain over raw confidence"
+        recovery = recovery.loc[
+            recovery.target_fraction.eq(target) & recovery.status.isin(["REACHED", "NOT_REACHED"])
+        ].rename(columns={
+            "mapping": "estimator_id",
+            "minimum_donors": "minimum_sustained_boundary_budget",
+            "largest_tested_count": "budget",
+        })
+    plot = _panel_wrapper(fig, parent, "C", title)
     ax = fig.add_subplot(plot)
     if recovery.empty:
         ax.axis("off")
         ax.text(
             0.5,
             0.5,
-            "No material-headroom-positive pair entered finite-donor recovery.",
+            "No mapping qualified for finite-donor recovery.",
             transform=ax.transAxes,
             ha="center",
             va="center",
@@ -296,7 +306,9 @@ def _draw_panel_c(
     ].drop_duplicates()
     pair_order = (
         pair_summary.loc[
-            pair_summary["gate_status"].eq("MATERIAL_HEADROOM_POSITIVE"),
+            pd.MultiIndex.from_frame(pair_summary[["scenario_id", "method_id"]]).isin(
+                pd.MultiIndex.from_frame(boundary[["scenario_id", "method_id"]])
+            ),
             ["scenario_id", "method_id"],
         ]
         .drop_duplicates()
@@ -311,6 +323,9 @@ def _draw_panel_c(
         pair_order, on=["scenario_id", "method_id"], how="inner", validate="many_to_one"
     )
     budgets = sorted(int(value) for value in recovery["budget"].dropna().unique())
+    budgets = sorted(set(budgets).union(
+        int(x) for x in boundary["minimum_sustained_boundary_budget"].dropna()
+    ))
     maximum = max(budgets) if budgets else 1
     estimators = list(dict.fromkeys(boundary["estimator_id"].astype(str)))
     colors = [BLUE, RED, "#66727A", "#7A5C8E"]
@@ -443,9 +458,7 @@ def render_academic_report(
     ]
     label_map = dict(zip(method_order, labels, strict=True))
     method_height = max(2.6, 0.27 * len(method_order) + 1.25)
-    positive_count = int(
-        pair_summary["gate_status"].eq("MATERIAL_HEADROOM_POSITIVE").sum()
-    )
+    positive_count = len(recovery_summary[["scenario_id", "method_id"]].drop_duplicates())
     recovery_height = max(2.4, 0.23 * max(positive_count, 1) + 1.35)
     main_size = (7.1, method_height * 2 + recovery_height)
     fig = plt.figure(figsize=main_size, dpi=PNG_DPI, facecolor="white")

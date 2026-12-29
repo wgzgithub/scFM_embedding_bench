@@ -261,6 +261,11 @@ def _implementation_hashes() -> dict[str, str]:
         package / "audit/pipeline.py",
         package / "audit/protocol.py",
         package / "audit/recovery.py",
+        package / "audit/endpoints_v2.py",
+        package / "audit/recovery_v2.py",
+        package / "calibration/class_conditional.py",
+        package / "estimands/recovery_criteria.py",
+        package / "estimands/selective_matched.py",
         package / "study/assembly.py",
         package / "study/config.py",
         package / "study/metrics.py",
@@ -306,6 +311,12 @@ def _write_tables(
     pair.to_csv(outputs["pair_summary"], index=False)
     method.to_csv(outputs["method_summary"], index=False)
     scenario.to_csv(outputs["scenario_summary"], index=False)
+    if audit_result.recovery_boundaries is not None:
+        outputs["donor_counts"] = tables / "donor_counts.csv"
+        recovery.to_csv(outputs["donor_counts"], index=False)
+        recovery = audit_result.recovery_boundaries
+        outputs["matched_acceptance"] = tables / "matched_acceptance.csv"
+        audit_result.matched_acceptance.to_csv(outputs["matched_acceptance"], index=False)
     recovery.to_csv(outputs["recovery_summary"], index=False)
     failures.to_csv(outputs["fit_failure_registry"], index=False)
     bootstrap.to_csv(outputs["bootstrap_summary"], index=False)
@@ -392,6 +403,8 @@ def run_study(
         run / "audit",
         protocol_sha256=frozen["protocol_sha256"],
     )
+    if audit.status == "FAIL":
+        raise RuntimeError("Audit validation failed")
     table_paths = _write_tables(run, assembled, audit, config)
     figure_manifest: dict[str, Any] | None = None
     if render_figures:
@@ -405,7 +418,9 @@ def run_study(
             scenario_order=assembled.scenario_order,
         )
     positive = int(
-        audit.gate["gate_status"].eq("MATERIAL_HEADROOM_POSITIVE").sum()
+        audit.gate["material_gap_above_delta"].sum()
+        if "material_gap_above_delta" in audit.gate
+        else audit.gate["gate_status"].eq("MATERIAL_HEADROOM_POSITIVE").sum()
     )
     validation = {
         "status": "PASS",

@@ -1,0 +1,48 @@
+# Audit protocol 2.0.0, dated 2026-12-23.
+#
+# Global Platt scaling with a positive slope replaces the natural cubic spline
+# of protocol 1.0.0 as the default source and target mapping. The choice was
+# made after reviewing results, so analyses under this default are exploratory
+# with respect to the data that motivated it. default_v1.yaml is unchanged and
+# remains runnable.
+protocol_version: 2.0.0
+
+input:
+  # auto: use analysis_weight when the column is present, otherwise weight
+  # donors equally. donor_equal ignores the column; provided requires it.
+  weighting: auto
+  minimum_target_evaluation_donors: 2
+
+mappings:
+  # global_platt or natural_cubic_spline
+  source_estimator: global_platt
+  target_estimator: global_platt
+  # type_specific_platt or none. Needs the optional predicted_class column.
+  type_specific_estimator: type_specific_platt
+  # Labeled cells a predicted type needs (with both outcomes) for its own fit.
+  type_specific_minimum_cells: 20
+
+gain_threshold:
+  delta: 0.005
+  rule: strict_greater_than
+
+matched_acceptance:
+  fractions: [0.5, 0.6, 0.7, 0.8, 0.9]
+
+recovery:
+  comparator: raw_msp
+  mappings: [global, type_specific]
+  donor_counts: [1, 2, 3, 4, 5, 10, 15, 20, 30]
+  orderings: 1000
+  seed: 20260714
+  target_fractions: [0.25, 0.5, 0.75, 0.9]
+  criterion:
+    name: strict_sustained_v1
+    gain_quantile: 0.025
+    fraction_quantile: 0.2
+    require_all_larger_counts: true
+
+uncertainty:
+  unit: donor
+  bootstrap_replicates: 2000
+  seed: 20260714

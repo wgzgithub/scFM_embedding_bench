@@ -69,14 +69,28 @@ def build_pair_summary(
 ) -> pd.DataFrame:
     """Merge all stable pair-level endpoints without fixed method assumptions."""
 
-    merged = descriptive.merge(
+    keys = ["scenario_id", "method_id"]
+    if "material_gap_above_delta" in gate:
+        # Keep the material-gap flag for panel A only. Each v2 recovery
+        # mapping is screened separately against raw confidence.
+        gate = gate.assign(
+            gate_rule="material_gap_strictly_greater_than_delta",
+            gate_status=np.where(
+                gate.material_gap_above_delta,
+                "MATERIAL_HEADROOM_POSITIVE",
+                "NO_MATERIAL_GAP_TO_RECOVER",
+            ),
+        )
+    flags = [c for c in gate if c.endswith("_above_delta")]
+    overlap = (set(descriptive) & set(decomposition)) - set(keys)
+    merged = descriptive.drop(columns=sorted(overlap)).merge(
         decomposition,
         on=["scenario_id", "method_id"],
         how="outer",
         validate="one_to_one",
     ).merge(
         gate[
-            ["scenario_id", "method_id", "delta", "gate_rule", "gate_status"]
+            ["scenario_id", "method_id", "delta", "gate_rule", "gate_status", *flags]
         ],
         on=["scenario_id", "method_id"],
         how="left",

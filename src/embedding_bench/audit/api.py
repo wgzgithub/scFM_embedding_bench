@@ -1,4 +1,8 @@
-"""Stable public functions for EmbeddingBench v0.1.x."""
+"""Stable public functions for prediction-table audits.
+
+Every function follows the ``protocol_version`` of the protocol it receives:
+2.0.0 (Platt scaling, the default) or 1.0.0 (the initial spline analysis).
+"""
 
 from __future__ import annotations
 
@@ -8,59 +12,91 @@ from typing import Any, Mapping
 
 import pandas as pd
 
+from . import endpoints_v2, pipeline
 from .input_schema import ValidatedPredictions, validate_prediction_table
-from .pipeline import (
-    apply_material_gap_gate as _apply_material_gap_gate,
-    decompose_reliability as _decompose_reliability,
-    run_pipeline,
-)
-from .protocol import freeze_protocol
-from .recovery import run_finite_donor_recovery as _run_finite_donor_recovery
+from .protocol import ProtocolError, freeze_protocol, is_spline_protocol
+from .recovery import run_finite_donor_recovery as _run_spline_recovery
+from .recovery_v2 import run_recovery as _run_platt_recovery
 
 
 @dataclass(frozen=True)
 class AuditResult:
+    """Tables of one run. The last two are ``None`` under protocol 1.0.0."""
+
     status: str
     output_dir: Path
     decomposition: pd.DataFrame
     gate: pd.DataFrame
     recovery_summary: pd.DataFrame
     validation: dict[str, Any]
+    matched_acceptance: pd.DataFrame | None = None
+    recovery_boundaries: pd.DataFrame | None = None
 
 
 def validate_predictions(
     predictions: str | Path | pd.DataFrame,
     *,
     minimum_target_evaluation_donors: int = 2,
+    weighting: str = "auto",
 ) -> ValidatedPredictions:
     return validate_prediction_table(
         predictions,
         minimum_target_evaluation_donors=minimum_target_evaluation_donors,
+        weighting=weighting,
     )
 
 
 def decompose_reliability(
     predictions: pd.DataFrame, protocol: Mapping[str, Any]
 ) -> pd.DataFrame:
-    table, _ = _decompose_reliability(predictions, protocol)
-    return table
+    """Losses, Q, M, residual and gains from a validated prediction frame."""
+    if is_spline_protocol(protocol):
+        return pipeline.decompose_reliability(predictions, protocol)[0]
+    return endpoints_v2.decompose(predictions, protocol)[0]
 
 
 def apply_material_gap_gate(
     decomposition: pd.DataFrame, protocol: Mapping[str, Any]
 ) -> pd.DataFrame:
-    return _apply_material_gap_gate(decomposition, protocol)
+    """Protocol 1.0.0 gate on ``L0 - L_star``."""
+    if not is_spline_protocol(protocol):
+        raise ProtocolError("use apply_gain_thresholds with protocol 2.0.0")
+    return pipeline.apply_material_gap_gate(decomposition, protocol)
+
+
+def apply_gain_thresholds(
+    decomposition: pd.DataFrame, protocol: Mapping[str, Any]
+) -> pd.DataFrame:
+    """Protocol 2.0.0 comparison of each gain with delta."""
+    if is_spline_protocol(protocol):
+        raise ProtocolError("use apply_material_gap_gate with protocol 1.0.0")
+    return endpoints_v2.gain_thresholds(decomposition, protocol)
+
+
+def compare_matched_acceptance(
+    predictions: pd.DataFrame, protocol: Mapping[str, Any]
+) -> pd.DataFrame:
+    """Error rate among accepted predictions at equal acceptance fractions."""
+    if is_spline_protocol(protocol):
+        raise ProtocolError("matched acceptance requires protocol 2.0.0")
+    _, combinations = endpoints_v2.decompose(predictions, protocol)
+    return endpoints_v2.matched_acceptance(combinations, protocol)
 
 
 def run_finite_donor_recovery(
     predictions: pd.DataFrame,
     decomposition: pd.DataFrame,
-    gate: pd.DataFrame,
+    gate: pd.DataFrame | None,
     protocol: Mapping[str, Any],
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    return _run_finite_donor_recovery(
-        predictions, decomposition, gate, protocol
-    )
+    """Return replicates, summary, minimum donor counts and fit failures.
+
+    ``gate`` selects the combinations under protocol 1.0.0. Protocol 2.0.0
+    selects each mapping by its own gain in ``decomposition`` and ignores it.
+    """
+    if is_spline_protocol(protocol):
+        return _run_spline_recovery(predictions, decomposition, gate, protocol)
+    return _run_platt_recovery(predictions, decomposition, protocol)
 
 
 def run_audit(
@@ -70,7 +106,8 @@ def run_audit(
     *,
     protocol_sha256: str | None = None,
 ) -> AuditResult:
-    payload = run_pipeline(
+    """Run a complete audit. ``protocol=None`` uses the packaged default."""
+    payload = pipeline.run_pipeline(
         predictions,
         protocol,
         output_dir,

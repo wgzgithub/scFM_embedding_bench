@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
 from pathlib import Path
 import tempfile
 
 from embedding_bench import __version__
+from embedding_bench.study.cli import add_study_parser
 
 from .api import run_audit, validate_predictions
 from .example import write_example_inputs
-from .outputs import validate_run_directory, write_json
-from .protocol import freeze_protocol, load_protocol
-from embedding_bench.study.cli import add_study_parser
+from .outputs import validate_run_directory
+from .protocol import freeze_protocol, is_spline_protocol, load_protocol
 
 
 def _print(value: object) -> None:
@@ -33,6 +32,9 @@ def _cmd_validate_input(args: argparse.Namespace) -> int:
         args.predictions,
         minimum_target_evaluation_donors=int(
             protocol["input"]["minimum_target_evaluation_donors"]
+        ),
+        weighting=(
+            "auto" if is_spline_protocol(protocol) else protocol["input"]["weighting"]
         ),
     )
     _print(result.report)
@@ -62,13 +64,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         {
             "status": result.status,
             "output_dir": str(result.output_dir),
-            "pairs": len(result.decomposition),
-            "positive_pairs": int(
-                result.gate.gate_status.eq("MATERIAL_HEADROOM_POSITIVE").sum()
-            ),
+            "combinations": len(result.decomposition),
         }
     )
-    return 0
+    return 0 if result.status == "PASS" else 1
 
 
 def _cmd_validate_run(args: argparse.Namespace) -> int:
@@ -86,49 +85,9 @@ def _cmd_example(args: argparse.Namespace) -> int:
         {
             "status": result.status,
             "output_dir": str(result.output_dir),
-            "pairs": len(result.decomposition),
+            "combinations": len(result.decomposition),
         }
     )
-    return 0
-
-
-def _cmd_compatibility(args: argparse.Namespace) -> int:
-    project = Path(args.project_root).expanduser().resolve()
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    output = (
-        Path(args.out).expanduser().resolve()
-        if args.out
-        else project
-        / "artifacts"
-        / "runs"
-        / f"{timestamp}_embedding_bench_v0_1_0_compatibility_check"
-    )
-    output.mkdir(parents=True, exist_ok=False)
-    standardized = (
-        project
-        / "results"
-        / "canonical"
-        / "public_audit_compatibility_predictions.parquet"
-    )
-    if not standardized.is_file():
-        payload = {
-            "status": "SKIP",
-            "reason": "standardized public compatibility prediction table is not exported",
-            "model_inference_run": False,
-            "canonical_results_modified": False,
-        }
-    else:
-        protocol = project / "src/embedding_bench/audit/protocols/default_v1.yaml"
-        result = run_audit(standardized, protocol, output / "audit")
-        payload = {
-            "status": "PASS",
-            "audit_directory": str(result.output_dir),
-            "pairs": len(result.decomposition),
-            "model_inference_run": False,
-            "canonical_results_modified": False,
-        }
-    write_json(output / "compatibility_validation.json", payload)
-    _print({**payload, "output_dir": str(output)})
     return 0
 
 
@@ -136,6 +95,7 @@ def add_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     audit = subparsers.add_parser(
         "audit", help="run the public donor-aware confidence reliability audit"
     )
+    protocol_help = "protocol YAML; the packaged default (2.0.0) when omitted"
     commands = audit.add_subparsers(dest="audit_command", required=True)
 
     initialize = commands.add_parser("init", help="write minimal input templates")
@@ -146,19 +106,19 @@ def add_audit_parser(subparsers: argparse._SubParsersAction) -> None:
         "validate-input", help="validate a CSV/Parquet prediction table"
     )
     validate_input.add_argument("--predictions", required=True)
-    validate_input.add_argument("--protocol", required=True)
+    validate_input.add_argument("--protocol", help=protocol_help)
     validate_input.set_defaults(func=_cmd_validate_input)
 
     freeze = commands.add_parser(
         "freeze-protocol", help="resolve and hash a versioned audit protocol"
     )
-    freeze.add_argument("--protocol", required=True)
+    freeze.add_argument("--protocol", help=protocol_help)
     freeze.add_argument("--out", required=True)
     freeze.set_defaults(func=_cmd_freeze)
 
     run = commands.add_parser("run", help="execute a complete reliability audit")
     run.add_argument("--predictions", required=True)
-    run.add_argument("--protocol", required=True)
+    run.add_argument("--protocol", help=protocol_help)
     run.add_argument("--protocol-sha256")
     run.add_argument("--out", required=True)
     run.set_defaults(func=_cmd_run)
@@ -174,14 +134,6 @@ def add_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     )
     example.add_argument("--out", required=True)
     example.set_defaults(func=_cmd_example)
-
-    compatibility = commands.add_parser(
-        "compatibility-check",
-        help="optionally compare with a local standardized canonical export",
-    )
-    compatibility.add_argument("--project-root", required=True)
-    compatibility.add_argument("--out")
-    compatibility.set_defaults(func=_cmd_compatibility)
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -33,7 +33,7 @@ def _inputs(tmp_path: Path) -> dict[str, Path]:
         path = tmp_path / f"{method}.csv"
         group.to_csv(path, index=False)
         outputs[method] = path
-    third = frame.loc[frame["method_id"].eq("StableModel")].copy()
+    third = frame.loc[frame["method_id"].eq("Stable")].copy()
     third = third.drop(columns=["method_id"])
     third_path = tmp_path / "ThirdModel.csv"
     third.to_csv(third_path, index=False)
@@ -47,8 +47,8 @@ def _study(tmp_path: Path) -> tuple[Path, dict[str, Path]]:
     )
     protocol_path = root / "protocol.yaml"
     protocol = yaml.safe_load(protocol_path.read_text())
-    protocol["recovery"]["donor_budgets"] = [2]
-    protocol["recovery"]["permutations"] = 2
+    protocol["recovery"]["donor_counts"] = [2]
+    protocol["recovery"]["orderings"] = 2
     protocol["uncertainty"]["bootstrap_replicates"] = 5
     protocol_path.write_text(yaml.safe_dump(protocol, sort_keys=False))
     return root, _inputs(tmp_path)
@@ -58,37 +58,37 @@ def test_add_remove_and_reactivate_method(tmp_path: Path) -> None:
     root, inputs = _study(tmp_path)
     add_method(
         root,
-        method_id="MappingDriftModel",
+        method_id="GlobalDrift",
         display_name="Mapping drift",
-        predictions=inputs["MappingDriftModel"],
+        predictions=inputs["GlobalDrift"],
     )
     add_method(
         root,
-        method_id="StableModel",
+        method_id="Stable",
         display_name="Stable",
         kind="baseline",
-        predictions=inputs["StableModel"],
+        predictions=inputs["Stable"],
     )
     assert validate_study(root)["method_count"] == 2
-    retained = remove_method(root, "StableModel")
+    retained = remove_method(root, "Stable")
     assert retained.is_file()
     assert validate_study(root)["method_count"] == 1
     add_method(
         root,
-        method_id="StableModel",
+        method_id="Stable",
         display_name="Stable",
         kind="baseline",
-        predictions=inputs["StableModel"],
+        predictions=inputs["Stable"],
     )
     assert [item["method_id"] for item in list_methods(root)] == [
-        "MappingDriftModel",
-        "StableModel",
+        "GlobalDrift",
+        "Stable",
     ]
 
 
 def test_dynamic_three_method_run_writes_important_tables(tmp_path: Path) -> None:
     root, inputs = _study(tmp_path)
-    for method in ["MappingDriftModel", "StableModel", "ThirdModel"]:
+    for method in ["GlobalDrift", "Stable", "ThirdModel"]:
         add_method(root, method_id=method, predictions=inputs[method])
     run = run_study(root, render_figures=False)
     validation = validate_study_run(run)
@@ -99,11 +99,19 @@ def test_dynamic_three_method_run_writes_important_tables(tmp_path: Path) -> Non
     method = pd.read_csv(run / "tables/method_summary.csv")
     scenario = pd.read_csv(run / "tables/scenario_summary.csv")
     assert len(pair) == 3
+    assert {"accuracy", "global_gain", "extra_gain", "Q_CC"}.issubset(pair)
+    assert pair["Q_CC"].notna().all()
+    acceptance = pd.read_csv(run / "tables/matched_acceptance.csv")
+    assert set(acceptance.score) == {"raw_msp", "global", "type_specific"}
+    assert len(acceptance) == 3 * 5 * 3
+    boundaries = pd.read_csv(run / "tables/recovery_summary.csv")
+    assert set(boundaries.mapping) == {"global", "type_specific"}
+    assert len(boundaries) == 3 * 2 * 4
     assert len(method) == 3
     assert len(scenario) == 1
     assert set(pair["method_id"]) == {
-        "MappingDriftModel",
-        "StableModel",
+        "GlobalDrift",
+        "Stable",
         "ThirdModel",
     }
 
@@ -117,7 +125,7 @@ def test_dynamic_renderer_uses_registered_method_count(tmp_path: Path) -> None:
     except ValueError:
         pytest.skip("Arial is unavailable in this test environment")
     root, inputs = _study(tmp_path)
-    for method in ["MappingDriftModel", "StableModel", "ThirdModel"]:
+    for method in ["GlobalDrift", "Stable", "ThirdModel"]:
         add_method(root, method_id=method, predictions=inputs[method])
     run = run_study(root, render_figures=False)
     pair = pd.read_csv(run / "tables/pair_summary.csv")
@@ -126,7 +134,7 @@ def test_dynamic_renderer_uses_registered_method_count(tmp_path: Path) -> None:
         pair,
         recovery,
         tmp_path / "figures",
-        method_order=("MappingDriftModel", "StableModel", "ThirdModel"),
+        method_order=("GlobalDrift", "Stable", "ThirdModel"),
         scenario_order=("SyntheticDeployment",),
     )
     assert manifest["method_count"] == 3
@@ -141,3 +149,18 @@ def test_dynamic_renderer_uses_registered_method_count(tmp_path: Path) -> None:
     assert json.loads(
         (tmp_path / "figures/figure_manifest.json").read_text()
     )["dynamic_method_set"]
+
+
+def test_version_one_study_keeps_spline_outputs(tmp_path: Path) -> None:
+    from embedding_bench.audit.protocol import default_protocol
+
+    root, inputs = _study(tmp_path)
+    legacy = default_protocol("1.0.0")
+    legacy["recovery"].update(donor_budgets=[2], permutations=2)
+    legacy["uncertainty"]["bootstrap_replicates"] = 5
+    (root / "protocol.yaml").write_text(yaml.safe_dump(legacy), encoding="utf-8")
+    add_method(root, method_id="Stable", predictions=inputs["Stable"])
+    run = run_study(root, render_figures=False)
+    assert validate_study_run(run)["status"] == "PASS"
+    assert (run / "audit/material_gap_gate.csv").is_file()
+    assert not (run / "tables/matched_acceptance.csv").exists()

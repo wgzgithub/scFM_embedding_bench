@@ -1,36 +1,44 @@
-protocol_version: 1.0.0
+protocol_version: 2.0.0
 input:
-  confidence_column: confidence
-  correctness_column: correctness
-  donor_column: donor_id
-  role_column: role
-  weighting: donor_equal
+  weighting: auto
   minimum_target_evaluation_donors: 2
 mappings:
-  source_estimator: primary_spline
-  target_reference_estimator: primary_spline
-decomposition:
-  report_residual: true
-material_gap:
+  source_estimator: global_platt
+  target_estimator: global_platt
+  type_specific_estimator: type_specific_platt
+  type_specific_minimum_cells: 20
+gain_threshold:
   delta: 0.005
   rule: strict_greater_than
+matched_acceptance:
+  fractions:
+  - 0.5
+  - 0.6
+  - 0.7
+  - 0.8
+  - 0.9
 recovery:
-  estimators:
-  - primary_spline
-  - platt_logit_ridge_c1
-  donor_budgets:
+  comparator: raw_msp
+  mappings:
+  - global
+  - type_specific
+  donor_counts:
   - 2
   - 4
-  permutations: 20
+  - 8
+  orderings: 50
   seed: 20260714
-  retain_fit_failures: true
-  stable_recovery_rule:
-    name: sustained_q025_rf25_p80_v1
-    q025_absolute_improvement_strictly_greater_than: 0.0
-    median_recovery_fraction_greater_than_or_equal: 0.25
-    probability_better_than_L0_greater_than_or_equal: 0.8
-    require_all_later_budgets: true
+  target_fractions:
+  - 0.25
+  - 0.5
+  - 0.75
+  - 0.9
+  criterion:
+    name: strict_sustained_v1
+    gain_quantile: 0.025
+    fraction_quantile: 0.2
+    require_all_larger_counts: true
 uncertainty:
   unit: donor
-  bootstrap_replicates: 50
+  bootstrap_replicates: 200
   seed: 20260714

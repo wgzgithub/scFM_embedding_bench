@@ -15,6 +15,8 @@ from embedding_bench.audit.input_schema import (
     validate_prediction_table,
 )
 
+from embedding_bench.audit.protocol import is_spline_protocol, load_protocol
+
 from .config import StudyConfig, StudyConfigError
 
 
@@ -73,7 +75,13 @@ def assemble_study(config: StudyConfig) -> AssembledStudy:
             }
         )
     combined = pd.concat(frames, ignore_index=True, sort=False)
-    validated = validate_prediction_table(combined)
+    protocol = load_protocol(config.protocol)
+    settings = protocol["input"]
+    validated = validate_prediction_table(
+        combined,
+        weighting="auto" if is_spline_protocol(protocol) else settings["weighting"],
+        minimum_target_evaluation_donors=settings["minimum_target_evaluation_donors"],
+    )
     method_order = tuple(method.method_id for method in config.methods)
     observed_scenarios = set(validated.frame["scenario_id"])
     if config.scenario_order:

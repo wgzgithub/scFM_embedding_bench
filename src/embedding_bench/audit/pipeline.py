@@ -1,4 +1,10 @@
-"""End-to-end prediction-table reliability audit."""
+"""End-to-end prediction-table reliability audit.
+
+``run_pipeline`` freezes the protocol, validates the input, runs the analysis of
+the protocol version and writes checksummed outputs. The spline functions in this
+module implement protocol 1.0.0; protocol 2.0.0 lives in ``endpoints_v2`` and
+``recovery_v2``.
+"""
 
 from __future__ import annotations
 
@@ -21,13 +27,16 @@ from embedding_bench.audit.input_schema import (
     ValidatedPredictions,
     validate_prediction_table,
 )
+from embedding_bench.audit import endpoints_v2
 from embedding_bench.audit.outputs import sha256_file, write_json
 from embedding_bench.audit.protocol import (
+    is_spline_protocol,
     load_protocol,
     protocol_bytes,
     verify_protocol_hash,
 )
 from embedding_bench.audit.recovery import run_finite_donor_recovery
+from embedding_bench.audit.recovery_v2 import run_recovery
 from embedding_bench.calibration.correctness_spline import fit_spline
 from embedding_bench.estimands.brier import weighted_brier
 from embedding_bench.estimands.decomposition import qm_decomposition
@@ -43,7 +52,7 @@ class PairContext:
 
 def _dependency_lock_digest() -> str:
     resource = files("embedding_bench.audit.protocols").joinpath(
-        "reference_environment_v0.1.0.lock.txt"
+        "reference_environment_v0.2.0.lock.txt"
     )
     return hashlib.sha256(resource.read_bytes()).hexdigest()
 
@@ -208,6 +217,144 @@ def _input_identity(source: str | Path | pd.DataFrame, frame: pd.DataFrame) -> d
     }
 
 
+@dataclass(frozen=True)
+class Analysis:
+    """What one protocol version contributes to a run directory."""
+
+    tables: dict[str, pd.DataFrame]
+    status: str
+    validation: dict[str, Any]
+    requested_fits: int
+    report: list[str]
+    result: dict[str, Any]
+
+
+def _analyze_spline(frame: pd.DataFrame, protocol: Mapping[str, Any]) -> Analysis:
+    """Protocol 1.0.0: spline mappings and recovery relative to ``L0``."""
+    decomposition, contexts = decompose_reliability(frame, protocol)
+    gate = apply_material_gap_gate(decomposition, protocol)
+    bootstrap = bootstrap_decomposition(contexts, protocol)
+    raw, recovery_summary, boundaries, failures = run_finite_donor_recovery(
+        frame, decomposition, gate, protocol
+    )
+    combined_summary = recovery_summary.merge(
+        boundaries,
+        on=["scenario_id", "method_id", "estimator_id"],
+        how="left",
+        validate="many_to_one",
+    ) if not recovery_summary.empty else recovery_summary
+    positive_pairs = int(
+        gate.gate_status.eq("MATERIAL_HEADROOM_POSITIVE").sum()
+    )
+    readiness = "READY" if positive_pairs else "NO_MATERIAL_GAP_TO_RECOVER"
+    return Analysis(
+        tables={
+            "decomposition.csv": decomposition,
+            "material_gap_gate.csv": gate,
+            "finite_donor_recovery.parquet": raw,
+            "recovery_summary.csv": combined_summary,
+            "fit_failure_registry.csv": failures,
+            "bootstrap_summary.csv": bootstrap,
+        },
+        status="PASS",
+        validation={
+            "pairs": int(len(decomposition)),
+            "material_headroom_positive_pairs": positive_pairs,
+            "recovery_readiness": readiness,
+            "decomposition_identity_max_abs_error": float(
+                decomposition.decomposition_identity_error.max()
+            ),
+        },
+        requested_fits=int(
+            positive_pairs
+            * len(protocol["recovery"]["estimators"])
+            * len(protocol["recovery"]["donor_budgets"])
+            * int(protocol["recovery"]["permutations"])
+        ),
+        report=[
+            f"- Pairs: {len(decomposition)}",
+            f"- Material-headroom-positive pairs: {positive_pairs}",
+            f"- Recovery status: `{readiness}`",
+        ],
+        result={
+            "decomposition": decomposition,
+            "gate": gate,
+            "recovery_summary": combined_summary,
+        },
+    )
+
+
+def _analyze_platt(frame: pd.DataFrame, protocol: Mapping[str, Any]) -> Analysis:
+    """Protocol 2.0.0: global and type-specific recalibration against raw MSP."""
+    decomposition, combinations = endpoints_v2.decompose(frame, protocol)
+    thresholds = endpoints_v2.gain_thresholds(decomposition, protocol)
+    acceptance = endpoints_v2.matched_acceptance(combinations, protocol)
+    bootstrap = endpoints_v2.bootstrap_endpoints(combinations, protocol)
+    raw, recovery_summary, boundaries, failures = run_recovery(
+        frame, decomposition, protocol
+    )
+    type_status = endpoints_v2.type_specific_status(frame, protocol)
+    endpoints = ["L_raw", "L0", "Q", "M", "R_decomp"]
+    if type_status == "RUN":
+        endpoints.append("Q_CC")
+    identity_error = float(decomposition.decomposition_identity_error.max())
+    order_preserved = bool(decomposition.global_mapping_preserves_order.all())
+    is_platt = protocol["mappings"]["target_estimator"] == "global_platt"
+    checks = {
+        "endpoints_finite": bool(np.isfinite(decomposition[endpoints]).all(axis=None)),
+        "decomposition_identity_holds": identity_error < 1e-12,
+        # An unconstrained spline may reverse order; that is reported, not failed.
+        "global_platt_preserves_order": order_preserved if is_platt else None,
+    }
+    counts = {
+        name: int(thresholds[f"{name}_above_delta"].sum())
+        for name in ("material_gap", "global_gain", "type_specific_gain", "extra_gain")
+    }
+    global_change = acceptance.loc[
+        acceptance.score.eq("global"), "difference_from_raw_msp"
+    ].abs().max()
+    delta = protocol["gain_threshold"]["delta"]
+    return Analysis(
+        tables={
+            "decomposition.csv": decomposition,
+            "gain_thresholds.csv": thresholds,
+            "matched_acceptance.csv": acceptance,
+            "finite_donor_recovery.parquet": raw,
+            "recovery_summary.csv": recovery_summary,
+            "recovery_boundaries.csv": boundaries,
+            "fit_failure_registry.csv": failures,
+            "bootstrap_summary.csv": bootstrap,
+        },
+        status="FAIL" if False in checks.values() else "PASS",
+        validation={
+            "combinations": int(len(decomposition)),
+            "combinations_above_delta": counts,
+            "type_specific_recalibration": type_status,
+            "checks": checks,
+            "decomposition_identity_max_abs_error": identity_error,
+            "global_mapping_preserves_order": order_preserved,
+            "global_mapping_max_abs_error_rate_change": float(global_change),
+        },
+        requested_fits=int(len(raw)),
+        report=[
+            f"- Combinations: {len(decomposition)}",
+            f"- Source mapping: `{protocol['mappings']['source_estimator']}`; "
+            f"target mapping: `{protocol['mappings']['target_estimator']}`",
+            f"- Type-specific recalibration: `{type_status}`",
+            f"- Material gap (L0 - Q) above {delta}: {counts['material_gap']}",
+            f"- Global gain (L_raw - Q) above {delta}: {counts['global_gain']}",
+            f"- Extra gain by type (Q - Q_CC) above {delta}: {counts['extra_gain']}",
+        ],
+        result={
+            "decomposition": decomposition,
+            "gate": thresholds,
+            "recovery_summary": recovery_summary,
+            "matched_acceptance": acceptance,
+            "recovery_boundaries": boundaries,
+        },
+    )
+
+
 def run_pipeline(
     predictions: str | Path | pd.DataFrame,
     protocol_source: str | Path | Mapping[str, Any] | None,
@@ -217,9 +364,13 @@ def run_pipeline(
 ) -> dict[str, Any]:
     protocol = load_protocol(protocol_source)
     protocol_digest = verify_protocol_hash(protocol, expected_protocol_sha256)
+    spline_protocol = is_spline_protocol(protocol)
     minimum = int(protocol["input"].get("minimum_target_evaluation_donors", 2))
     validated: ValidatedPredictions = validate_prediction_table(
-        predictions, minimum_target_evaluation_donors=minimum
+        predictions,
+        minimum_target_evaluation_donors=minimum,
+        # Protocol 1.0.0 always used analysis_weight when it was present.
+        weighting="auto" if spline_protocol else protocol["input"]["weighting"],
     )
     output = Path(output_dir).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -243,45 +394,21 @@ def run_pipeline(
     write_json(output / "resolved_input_manifest.json", input_identity)
     write_json(output / "input_validation.json", validated.report)
 
-    decomposition, contexts = decompose_reliability(validated.frame, protocol)
-    gate = apply_material_gap_gate(decomposition, protocol)
-    bootstrap = bootstrap_decomposition(contexts, protocol)
-    raw, recovery_summary, boundaries, failures = run_finite_donor_recovery(
-        validated.frame, decomposition, gate, protocol
-    )
+    analyze = _analyze_spline if spline_protocol else _analyze_platt
+    analysis = analyze(validated.frame, protocol)
+    for name, table in analysis.tables.items():
+        if name.endswith(".parquet"):
+            table.to_parquet(output / name, index=False)
+        else:
+            table.to_csv(output / name, index=False)
+    raw = analysis.tables["finite_donor_recovery.parquet"]
 
-    decomposition.to_csv(output / "decomposition.csv", index=False)
-    gate.to_csv(output / "material_gap_gate.csv", index=False)
-    raw.to_parquet(output / "finite_donor_recovery.parquet", index=False)
-    combined_summary = recovery_summary.merge(
-        boundaries,
-        on=["scenario_id", "method_id", "estimator_id"],
-        how="left",
-        validate="many_to_one",
-    ) if not recovery_summary.empty else recovery_summary
-    combined_summary.to_csv(output / "recovery_summary.csv", index=False)
-    failures.to_csv(output / "fit_failure_registry.csv", index=False)
-    bootstrap.to_csv(output / "bootstrap_summary.csv", index=False)
-
-    positive_pairs = int(
-        gate.gate_status.eq("MATERIAL_HEADROOM_POSITIVE").sum()
-    )
-    readiness = (
-        "READY"
-        if positive_pairs
-        else "NO_MATERIAL_GAP_TO_RECOVER"
-    )
     validation = {
-        "status": "PASS",
+        "status": analysis.status,
         "package_version": __version__,
         "protocol_sha256": protocol_digest,
         "input_validation": "PASS",
-        "pairs": int(len(decomposition)),
-        "material_headroom_positive_pairs": positive_pairs,
-        "recovery_readiness": readiness,
-        "decomposition_identity_max_abs_error": float(
-            decomposition.decomposition_identity_error.max()
-        ),
+        **analysis.validation,
         "target_evaluation_labels_used_for_fit": False,
         "cell_bootstrap_used": False,
         "model_inference_run": False,
@@ -295,12 +422,7 @@ def run_pipeline(
         "protocol_freeze_receipt.json",
         "resolved_input_manifest.json",
         "input_validation.json",
-        "decomposition.csv",
-        "material_gap_gate.csv",
-        "finite_donor_recovery.parquet",
-        "recovery_summary.csv",
-        "fit_failure_registry.csv",
-        "bootstrap_summary.csv",
+        *analysis.tables,
         "validation.json",
     ]
     output_checksums = {
@@ -321,12 +443,7 @@ def run_pipeline(
             "recovery": int(protocol["recovery"]["seed"]),
             "bootstrap": int(protocol["uncertainty"]["seed"]),
         },
-        "requested_fits": int(
-            positive_pairs
-            * len(protocol["recovery"]["estimators"])
-            * len(protocol["recovery"]["donor_budgets"])
-            * int(protocol["recovery"]["permutations"])
-        ),
+        "requested_fits": analysis.requested_fits,
         "successful_fits": int(raw.fit_status.isin(["PASS", "DEGENERATE_SINGLE_CLASS_FALLBACK"]).sum()),
         "failed_fits": int(raw.fit_status.eq("FIT_FAILED").sum()),
         "dependency_lock_digest": _dependency_lock_digest(),
@@ -337,9 +454,7 @@ def run_pipeline(
         "# EmbeddingBench reliability audit",
         "",
         f"- Status: **{validation['status']}**",
-        f"- Pairs: {len(decomposition)}",
-        f"- Material-headroom-positive pairs: {positive_pairs}",
-        f"- Recovery status: `{readiness}`",
+        *analysis.report,
         f"- Finite-donor fits: {manifest['successful_fits']} successful / "
         f"{manifest['failed_fits']} failed",
         "- Target-evaluation labels used for fitting: false",
@@ -353,8 +468,6 @@ def run_pipeline(
     return {
         "status": validation["status"],
         "output_dir": output,
-        "decomposition": decomposition,
-        "gate": gate,
-        "recovery_summary": combined_summary,
+        **analysis.result,
         "validation": validation,
     }

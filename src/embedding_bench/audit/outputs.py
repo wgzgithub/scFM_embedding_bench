@@ -9,7 +9,29 @@ from typing import Any
 
 import yaml
 
-from .protocol import protocol_sha256
+from .protocol import is_spline_protocol, protocol_sha256
+
+
+COMMON_FILES = {
+    "resolved_protocol.yaml",
+    "protocol_freeze_receipt.json",
+    "resolved_input_manifest.json",
+    "input_validation.json",
+    "decomposition.csv",
+    "finite_donor_recovery.parquet",
+    "recovery_summary.csv",
+    "fit_failure_registry.csv",
+    "bootstrap_summary.csv",
+    "validation.json",
+    "run_manifest.json",
+    "report.md",
+}
+SPLINE_FILES = {"material_gap_gate.csv"}
+PLATT_FILES = {
+    "gain_thresholds.csv",
+    "matched_acceptance.csv",
+    "recovery_boundaries.csv",
+}
 
 
 def sha256_file(path: Path) -> str:
@@ -29,21 +51,14 @@ def write_json(path: Path, value: Any) -> None:
 
 def validate_run_directory(path: str | Path) -> dict[str, Any]:
     root = Path(path).expanduser().resolve()
-    required = {
-        "resolved_protocol.yaml",
-        "protocol_freeze_receipt.json",
-        "resolved_input_manifest.json",
-        "input_validation.json",
-        "decomposition.csv",
-        "material_gap_gate.csv",
-        "finite_donor_recovery.parquet",
-        "recovery_summary.csv",
-        "fit_failure_registry.csv",
-        "bootstrap_summary.csv",
-        "validation.json",
-        "run_manifest.json",
-        "report.md",
-    }
+    required = set(COMMON_FILES)
+    protocol_path = root / "resolved_protocol.yaml"
+    protocol = (
+        yaml.safe_load(protocol_path.read_text(encoding="utf-8"))
+        if protocol_path.is_file()
+        else {}
+    )
+    required |= SPLINE_FILES if is_spline_protocol(protocol) else PLATT_FILES
     missing = sorted(name for name in required if not (root / name).is_file())
     if missing:
         raise ValueError(f"run directory is incomplete: {missing}")
@@ -51,9 +66,6 @@ def validate_run_directory(path: str | Path) -> dict[str, Any]:
     manifest = json.loads((root / "run_manifest.json").read_text(encoding="utf-8"))
     receipt = json.loads(
         (root / "protocol_freeze_receipt.json").read_text(encoding="utf-8")
-    )
-    protocol = yaml.safe_load(
-        (root / "resolved_protocol.yaml").read_text(encoding="utf-8")
     )
     observed_protocol_sha = protocol_sha256(protocol)
     protocol_identity_pass = (

@@ -3,7 +3,7 @@
   "description": "Donor-aware cross-domain confidence reliability audits from saved cell-level predictions.",
   "license": "BSD-3-Clause",
   "upload_type": "software",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "creators": [
     {
       "name": "Weng, Guangzheng"
@@ -14,6 +14,7 @@
     "confidence reliability",
     "domain shift",
     "calibration",
+    "Platt scaling",
     "donor bootstrap"
   ]
 }

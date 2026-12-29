@@ -7,7 +7,9 @@ original research repository while removing project-specific execution paths.
 |---|---|---|
 | `audit/input_schema.py` | donor-aware prediction contract | accepts any method and scenario identifiers |
 | `audit/pipeline.py` | \(L_0\), \(L^*\), \(Q\), \(M\), bootstrap and gate | groups only by observed `scenario_id × method_id` |
-| `audit/recovery.py` | frozen spline/Platt finite-donor recovery | runs only eligible observed pairs |
+| `audit/endpoints_v2.py` | global and type-specific Platt, matched acceptance | donor-level bootstrap |
+| `audit/recovery_v2.py` | gain over raw confidence | separate recovery for each eligible mapping |
+| `audit/recovery.py` | legacy spline/Platt finite-donor recovery | runs only eligible observed pairs |
 | `study/assembly.py` | canonical method-set assembly | explicit ordered YAML registry; no `glob`, `latest` or fixed model list |
 | `study/metrics.py` | submission source-table aggregation | dynamic pair, method and scenario summaries |
 | `study/reporting.py` | publication renderer layout and export discipline | dynamic rows, columns, denominators and figure height |
