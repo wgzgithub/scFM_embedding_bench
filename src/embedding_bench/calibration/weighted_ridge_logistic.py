@@ -131,8 +131,10 @@ def fit_weighted_ridge_logistic_features(
             and warm_start_from.constant_probability is None
             and len(warm_start_from.coefficients) == x.shape[1]
         )
+        # The default L2 penalty works across scikit-learn versions, including
+        # releases that no longer accept the penalty keyword.
         model = LogisticRegression(
-            penalty="l2", C=float(c), fit_intercept=True, solver="lbfgs",
+            C=float(c), fit_intercept=True, solver="lbfgs",
             max_iter=int(iteration_limit), tol=float(tol), random_state=0,
             warm_start=use_warm_start,
         )
